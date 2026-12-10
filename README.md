@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="static/banner.svg" alt="Aetherion Picture Settings Manager">
+</p>
+
 # Aetherion Picture Settings Manager (APSM)
 
 A self-hosted WebUI for managing AWOL Aetherion projector picture settings over Android Debug Bridge (ADB) and the native picture-settings middleware.
