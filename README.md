@@ -1,28 +1,28 @@
-# Aetherion Picture Settings Manager
+# Aetherion Picture Settings Manager (APSM)
 
-A self-hosted picture settings and calibration manager for AWOL Aetherion projectors, using Android Debug Bridge (ADB) and the projector's native picture settings service.
+A self-hosted WebUI for managing AWOL Aetherion projector picture settings over Android Debug Bridge (ADB) and the native picture-settings middleware.
 
-## Development status
+**Development release:** tested on Aetherion MAX firmware `V0000.01.00U.Q1015 31`. Other models and firmware are not yet verified. Native readback establishes stored values, not necessarily visible picture output.
 
-**Pre-release development build.** The source can be built locally. The Docker Hub image is available. The current application provides persistent device configuration, a source-specific settings catalog, live ADB context checks and a picture mode scanner. Experimental single-setting live tests are available for an explicit allowlist; batch editing is not enabled.
+> **Important: reboot the projector after any Bulk Apply operations before evaluating the picture.** Stored settings may be correct while the active picture-processing pipeline remains stale. Use **Reboot Projector** after finishing your bulk adjustments. Reconnect after startup; the wireless ADB port may change.
 
-Research on Aetherion MAX firmware `V0000.01.00U.Q1015 31` has established 53 accessible signal/profile combinations on one input, with successful batch updates of two-point RGB gains and color temperature. Compatibility with other firmware versions, inputs and models is not established.
+## Features
 
-A previous research scan reported 53 profiles, 89 general parameters per profile, and 101 indexed adjustment records per profile (10,070 records in total). This is a record count, not a guarantee that all values are writable or independently stored.
+- Native-style Picture, Laser Luminance, Color, Clarity and Calibration menus.
+- Live synchronization and supported single-setting adjustments without a scan or imported catalog.
+- Persistent device registry, per-input SQLite snapshots, offline browsing and optional JSON import.
+- Wireless debugging port discovery using mDNS with a targeted TCP fallback.
+- Cancellable 53-profile scanner with general and indexed calibration readings.
+- Bulk Apply preview, profile filters, validated writes, readback and backup journals.
+- scrcpy remote control, screenshots and view-only mirroring during calibration operations.
+- Live Log Viewer, read-only diagnostic console and integrated Help.
+- Docker Hub image with runtime PUID/PGID support.
 
-Implemented: Flask WebUI with GitHub-linked banner, saved device selection and endpoint editing, SQLite snapshots by device and source, categorized JSON import, indexed calibration browsing, live context and cancellable scanning. Planned: standalone parameter discovery, scan resume, individual profile editing, batch changes, backup management, change logs and WebUI wireless pairing.
+## Docker deployment
 
-## Requirements
+Requirements: Docker Engine with Compose v2, a reachable Aetherion projector, wireless debugging enabled and ADB authorization.
 
-- An AWOL Aetherion projector with working ADB access.
-- A Docker host with Docker Engine and Docker Compose v2.
-- Network connectivity from the Docker host/container to the projector's ADB endpoint.
-- Wireless debugging enabled and ADB authorization completed on the projector.
-- The actual debugging connection port, which may change after a reboot. The pairing port is not necessarily the connection port.
-
-## Docker Compose
-
-Download [compose.yaml](compose.yaml) and replace the three host volume paths. No .env file or ADB environment variables are required.
+Download [compose.yaml](compose.yaml), replace the host volume paths, and set the numeric UID/GID of your host account.
 
 ```yaml
 services:
@@ -41,84 +41,118 @@ services:
       - /path/to/logs:/logs
 ```
 
-| Configuration | Description |
+| Configuration | Purpose |
 | --- | --- |
-| TZ | Timezone; defaults to America/New_York |
-| PUID / PGID | Numeric runtime user and group IDs (default 1000 each); no Compose user directive needed |
-| network_mode: host | Host networking; WebUI listens directly on TCP 5055 |
-| /config | Persistent SQLite database (apsm.db), legacy catalog and authorized ADB keys (.android) |
-| /backups | Reserved persistent calibration backup directory |
-| /logs | Reserved persistent application log directory |
-| ADB_HOST / ADB_PORT | Optional legacy initialization variables; saved WebUI devices take precedence |
+| PUID / PGID | Runtime UID and GID; both default to 1000. No Compose user directive required. |
+| TZ | Timezone; defaults to America/New_York. |
+| network_mode: host | WebUI listens directly on host TCP 5055; no port mapping needed. |
+| /config | SQLite apsm.db, authorized ADB keys (.android), screenshots and optional legacy catalog. |
+| /backups | Bulk Apply JSON journals containing original values. |
+| /logs | scrcpy.log. |
+| ADB_HOST / ADB_PORT | Optional legacy initialization variables; saved devices take precedence. |
 
-Set PUID and PGID to your host account IDs. Ensure the existing three bind mounts are writable by those IDs before deployment; startup deliberately does not recursively change ownership or permissions. For a fresh deployment, create the host directories with the desired ownership first. Host networking exposes the WebUI on the host directly; keep it on a trusted network.
+Create the host directories before deployment and ensure they are writable by the configured UID/GID. Directory permissions such as 775 are suitable with correct ownership; protect private ADB keys separately. Startup initializes internal directories, preserves bind-mounted ownership and permissions, and refuses to start if required directories are inaccessible. Existing deployments should keep all three volumes.
 
-Deploy or update:
+Deploy the Compose stack with Docker Compose or Portainer and open `http://DOCKER_HOST:5055`. Pull the updated image and recreate the container when upgrading. No .env file is required.
 
-```sh
-docker compose pull
-docker compose up -d
-```
+## First-time setup
 
-Open `http://DOCKER_HOST:5055`. Enter a device name, IP address and ADB connection port in the device manager, then choose **Save & select** and **Connect / refresh**. The selected device and endpoint persist across container restarts. Add further devices using **New device**. Editing an existing device's port retains its saved snapshots.
+1. On the projector, enable developer options and Wireless debugging.
+2. In APSM, choose **New device**, enter a device name, projector IP and the debugging connection port shown on the projector (not the pairing port), then **Save & select**.
+3. If the connection port is unknown, save the device with a temporary valid port, use **Find ADB port**, then **Save & select** again.
+4. If pairing is required, open the projector's wireless pairing dialog and pair using ADB from inside the container under the configured UID/GID. For example, with UID/GID 1000:1000, use a Docker exec session with that identity and run ADB's pair operation against the displayed pairing IP/port; supply the displayed code. The container's ADB keys persist under /config/.android. Do not use root for manual pairing.
+5. Select **Connect / refresh**. Live synchronization starts automatically. Supported live adjustments are available immediately, without an initial scan.
+6. For Bulk Apply or full offline profile browsing, select the desired physical input on the projector and run **Scan → Scan Current Picture Modes**. No imported catalog is required. Repeat for each input you want to manage.
+7. Open **Bulk Apply**, select a setting, target value and profile scope, then **Preview** and **Bulk Apply**. Preview uses the stored current-input snapshot; it is not a substitute for scanning.
+8. After finishing bulk adjustments, choose **Reboot Projector**, confirm, and reconnect after startup. Discover and save the new ADB port if necessary.
 
-For an existing deployment with valid ADB_HOST and ADB_PORT, the application initializes the first saved device from those values and attempts to migrate its legacy catalog.json. Keep the existing /config volume and authorized ADB keys. Do not delete the legacy catalog.
+## Device management and ADB discovery
 
-## ADB preparation
+Saved devices retain their identity, endpoint and snapshots when their connection port is edited. **Find ADB port** first queries mDNS for wireless debugging connection services, excluding pairing advertisements. If no match is found, it scans TCP ports 32768–60999 on the selected IP only and checks for the ADB wireless TLS protocol response. No additional scanner package is required. Multiple matching ports are rejected rather than guessed. Discovery does not pair, authorize, save or connect automatically.
 
-On the projector, enable developer options and wireless debugging where supported. If pairing is required, use the pairing address and code displayed by the projector with `adb pair HOST:PAIRING_PORT`. Connect using `adb connect HOST:ADB_PORT` and verify with `adb devices -l`. ADB credentials belong to the client that created them; the container will require its own authorized identity or an explicitly provisioned identity. The container stores its ADB identity under `/config/.android` via `HOME=/config`. After deploying the container, run `docker compose exec aetherion-picture-settings-manager adb pair HOST:PAIRING_PORT` if wireless debugging requires pairing. Then use Connect / refresh in the WebUI. A pairing code may be requested interactively. Do not expose the ADB server port.
+**Disconnect** stops live synchronization and the selected mirror while retaining saved records. **Reboot Projector** requires confirmation and an authorized connection, sends the ADB reboot command to the selected device, and stops its mirror/live session. It does not reboot the Docker host. Wait for the projector to finish booting before rediscovering and reconnecting. Reboot and disconnect are blocked during active scan/bulk operations.
 
-## Input names
+## Live picture settings
 
-The verified Aetherion Max source IDs are `4` = HDMI 1, `5` = HDMI 2, `6` = HDMI 3, and `9` = Google TV. The database source selector, snapshot summary, live connection and scan progress use these names; all database keys and native API operations retain the original numeric IDs. Unrecognized IDs display as `Source N`. No database migration is required. Other models or firmware may use different source mappings.
+Connect / refresh enables approximately one-second polling of the shared native parameter inventory. Signal format, picture profile and database source follow the actual projector context and are locked during live synchronization. Change the active picture mode through the Picture menu or projector remote. Disable live synchronization to browse stored profiles without writing to the projector.
 
-## Picture settings interface
+Supported numeric sliders and enum controls validate the current context, value and native range before writing and check readback afterward. Native Apply Picture Settings scope is read and checked; no separate All Sources acknowledgment is required. Not every setter has been validated on hardware. In particular, changing the native Apply Picture Settings scope through the generic setter is not reliable; use the projector's native menu.
 
-The picture browser follows the observed Aetherion Max native Picture menu: Picture Mode, Apply Picture Settings, Laser Luminance, Color, Clarity, Calibration Settings and Reset. Calibration Settings contains Color Tuner, White Balance (2 Point / 20 Point) and Gamma Calibration. Indexed selectors browse stored color and input-level records without sending ADB writes. The RGB offsets precede gains. Reset actions are disabled. SDR profile labels and some parameter aliases follow the agreed research assumptions and may need refinement; missing records are explicitly indicated. Raw Diagnostics retains all general and indexed records, including settings outside the native Picture menu. Snapshots remain read-only; optional live tests query and write the active projector separately. Bars display reported numeric ranges; native availability and conditional visibility may differ by firmware, source and signal.
+Live polling refreshes matching existing SQLite profile records, but does not create a complete snapshot on a fresh installation. Indexed calibration reads show the current native index in live mode; use the projector remote to change that index. Indexed writes and reset remain disabled. Iris-related parameters are excluded.
 
-## Remote control (experimental)
+## Scanner and offline snapshots
 
-Open **Remote Control · scrcpy** and start mirroring the selected saved ADB device. This implementation uses scrcpy in a private Xvfb display and noVNC over a same-origin WebSocket, not Tango ADB. No extra exposed ports or containers are required. Choose maximum video dimension, bitrate and frame rate; mouse and keyboard control the mirrored display, and the directional buttons send Android key events. Screenshots are saved in /config/screenshots. Audio is disabled. Starting a scan or switching devices stops the mirror. The mirror is experimental: native overlays and protected HDMI content may not be capturable. Keep the WebUI on a trusted LAN; it has no login. Reverse proxies must support WebSocket upgrades. The scrcpy log is /logs/scrcpy.log. Screen mirroring and the native Menu (Android keycode 1578), Quick Settings (KEYCODE_SETTINGS), and direct Picture Settings activity have been verified on Aetherion hardware. Other firmware variants may differ.
+Scan the active physical input to capture supported picture profiles, general native parameters and indexed tables. The built-in inventory is shared with live polling and can be supplemented by existing catalog metadata. Import is optional, not a first-run prerequisite.
 
-## Safety and limitations
+| Signal | Profile count |
+| --- | ---: |
+| SDR 2K | 9 |
+| SDR 4K | 9 |
+| SDR 8K | 9 |
+| HDR10 | 9 |
+| HLG | 9 |
+| Dolby Vision | 4 |
+| HDR10+ | 4 |
+| Total | 53 |
 
-- Keep ADB and the WebUI on a trusted private network. Do not expose either directly to the internet.
-- Back up calibration before writing settings.
-- The native API is undocumented and firmware-dependent.
-- Reading a parameter does not establish that it is writable, independently stored, or supported by every picture profile.
-- Signal and profile switching can temporarily affect the displayed picture; do not run concurrent calibration tools or change inputs during a scan.
-- Factory calibration and unidentified signal banks are outside the initial scope.
-- This is an independent project, not an official AWOL product. Manufacturer APKs, proprietary native libraries, personal calibration data and authentication keys are not distributed here.
+Indexed tables include 20-point white balance (60 RGB records), gamma calibration (20 gain records) and Color Tuner (21 records), for 101 indexed records per profile. Native availability may vary. The scanner temporarily changes context and calibration selectors, uses a persistent middleware CLI with picture-update bypass, and verifies restoration of selectors, context and bypass mask. Do not change inputs, adjust settings or restart APSM during a scan. Cancellation requests restoration; connection loss can prevent it.
 
-## Build from source (development)
+A completed validated scan replaces the snapshot for the current input. Failed/cancelled scans do not replace it. DB Source selects an existing snapshot or imports compatible scanner JSON. Import replaces the relevant snapshot. Live and bulk readback update existing matching records without replacing indexed tables.
 
-Clone this repository, replace the host volume paths in compose.yaml, then run:
+Verified source IDs: HDMI 1 = 4, HDMI 2 = 5, HDMI 3 = 6, Google TV = 9. Other IDs appear as Source N. Format and mode names may differ across firmware; unverified profile labels use numeric IDs.
 
-```sh
-docker build -t lamb0985/aetherion-picture-settings-manager:latest .
-docker compose up -d --pull never
-```
+## Bulk Apply
 
-Open the WebUI, save and select a device, and import a discovery scanner export using the JSON file chooser. The first scan currently requires this seed catalog. Select **Scan Current Picture Modes** to scan known signal/profile combinations on the active source. Progress and cancellation are available. A completed, validated scan replaces the SQLite snapshot for that device and source; an unsuccessful scan does not replace it. Select a stored source using the database source selector. Keep original exports separately.
+Scan the current physical input first. Bulk Apply uses that input's stored profiles, not another input's catalog. Preview lists candidates and skips based on stored records; execution rechecks native context, availability, range, dependencies and apply scope. Already-matching values are skipped as writes but reported separately. A preview expires after five minutes. Cancel stops further work and attempts restoration, not rollback.
 
-The Connect / refresh button queries the selected device's current source, signal and picture mode without changing picture settings. The scanner temporarily writes signal, picture mode and calibration index selectors and attempts to restore them. Do not change source or restart the container during a scan. Restoration can fail if connectivity or source changes; check the reported status and verify the projector context manually in that case. The scanner has not yet been verified on physical hardware in this release.
+Available scopes:
 
-The raw availability state and range tuple are retained rather than treated as universal write permissions or defaults. Menu labels in an imported snapshot reflect the scanner's mappings; firmware-specific menu variants may differ.
+- All profiles on current input (53 on a complete scan).
+- Dolby Vision only (4).
+- Exclude Dolby Vision (49).
+- Current signal format.
+- Manually selected profiles.
 
-## Development tests
+Only allowlisted general setters are enabled. Native Apply Picture Settings and picture mode/context selectors are excluded from bulk setting choices. Indexed calibration setters remain disabled. Gamma writes are restricted to supported SDR values; custom motion adjustments require Custom motion mode. Native Apply Picture Settings scope is preserved, not automatically changed. Filtering controls direct profile writes, not possible propagation via shared native storage.
 
-```sh
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-```
+Bulk Apply uses a persistent middleware CLI and temporary bypass mask 2 to reduce context-switch overhead. Original context and bypass mask are restored and verified. Existing matching snapshot records are updated after verified operations.
 
-CI runs the tests and attempts a Docker build. Physical projector connectivity and calibration writes require separate hardware verification.
+**Reboot required:** after completing any bulk adjustments, reboot the projector before evaluating picture quality or switching picture profiles for comparison. If a cancelled or failed operation may have written values, reboot after checking restoration and logs as well. A successful readback is not proof of a refreshed physical picture. APSM does not automatically reboot after each adjustment.
 
+## Backups and persistent data
 
-## Experimental live tests
+Bulk Apply writes a timestamped JSON journal to /backups, recording original context, previous values and native apply scope before each attempted write. These are per-operation journals, not full calibration backups. Automated restoration is not implemented. Keep copies of important calibration data and persistent volumes before making changes.
 
-Connect the projector, select a snapshot matching the active source, signal and picture mode, then enable experimental live tests. Each test reads the actual value and apply scope, requests explicit confirmation, checks the context and current value again, writes a single allowlisted key and verifies readback. All Sources may affect other inputs. Snapshots are deliberately unchanged; rescan to capture changes. Indexed adjustments, reset, unidentified laser controls and batch writes remain disabled. Native state semantics are not established. Do not use other remotes or change inputs during a test. The three HDMI shortcuts use the hardware-verified native TV passthrough intents. Laser Settings navigation is separate; direct Laser Settings activity is not yet verified.
+## Remote control
 
-## Live synchronization
+scrcpy runs in a private Xvfb display with noVNC over a same-origin WebSocket. Select resolution, bitrate and frame rate; use mouse, keyboard or the remote buttons. Native Menu, Quick Settings, Picture Settings, HDMI input shortcuts, volume, fullscreen and screenshots are available. Audio is disabled. Screenshots are stored in /config/screenshots, logs in /logs/scrcpy.log.
 
-Connect / refresh enables live synchronization automatically. The browser polls the active source, signal, mode and visible picture settings approximately once per second, pausing during writes, scans and slider interaction. Source and format selectors follow the projector; the Picture Mode row supports switching among known profile IDs. Sliders commit on change and verify readback. All Sources edits require an explicit acknowledgment. Unrecognized or unsupported settings remain read-only. Switch off Live synchronization to browse snapshots. No import is required for live mode. Indexed calibration displays the current native selector and values without changing selectors; indexed writes remain disabled. The native state field remains opaque. Physical projector testing is required for each additional setter.
+During scans and bulk operations, APSM attempts to preserve the mirror in view-only mode; if locking fails, mirroring stops. Switching devices or disconnecting stops the selected mirror. Protected content and some native overlays may not be capturable. Reverse proxies must support WebSocket upgrades.
+
+## Diagnostics
+
+Live Log Viewer supports category filtering, auto-scroll, pause/resume, copying and clearing displayed history. Categories include APSM, Scanner, ADB, Middleware, Bulk and Errors. Middleware logging depends on device connectivity and available log tags. The command console supports a restricted set of read-only ADB and native middleware commands, command recall and output copying. Type help for available commands. Panel headings expand/collapse content.
+
+## Hardware-observed performance
+
+On tested Aetherion MAX hardware, a full 53-profile scan improved from 450.81 seconds to 47.92 seconds (9.41x faster). Bulk color temperature, RGB gains, sharpness, saturation and contrast operations across 53 profiles took approximately 6–8 seconds each, including already-matching values. Wireless TCP discovery has successfully checked 28,232 ports in about six seconds, finding the connection port within eight seconds including mDNS attempts.
+
+These are observed results, not guaranteed timings. Stored-value verification does not establish visual application.
+
+## Known issues and limitations
+
+- Bulk Apply can leave picture-processing state stale despite successful persistent readback. Picture modes may look identical or adjustments may have no visible effect until reboot. HDMI black-screen behavior has also been observed and cleared after reboot. The bypass mechanism is suspected, but the root cause and a reliable no-reboot refresh are not established.
+- Cross-input All Sources propagation is not established. Scan and manage each physical input separately as needed.
+- Some signal banks may share storage; direct-write filtering cannot guarantee independent native calibration.
+- Indexed writes, automatic backup restoration, factory reset, scan resume and WebUI pairing are not implemented.
+- Native state and range fields are hardware metadata, not universal permissions.
+- First-run scanning without a seed catalog and the WebUI reboot action require hardware verification.
+- Firmware and model compatibility beyond tested hardware are not established.
+
+## Security
+
+Use APSM and ADB only on a trusted private network. No built-in WebUI authentication is provided. Do not expose the WebUI or ADB server directly to the internet. Use an authenticated reverse proxy if remote access is necessary. Host networking shares the host network namespace. Protect the persisted ADB private key and backups. This independent project is not an official AWOL product; proprietary firmware, APKs, calibration data and authorization keys are not distributed.
+
+## Build and tests
+
+Build the Dockerfile locally and deploy the resulting image using the provided Compose template. Install the Python requirements and run unittest discovery in tests/ for development testing. GitHub Actions runs unit tests, builds a smoke-test image, verifies startup and bind-mounted UID/GID behavior, then publishes latest and commit-specific tags and checks the Docker Hub manifest digest. Publication success does not substitute for physical projector testing.

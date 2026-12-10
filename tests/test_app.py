@@ -128,6 +128,39 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(probe.call_count,3)
             self.assertEqual({c.args for c in probe.call_args_list},{("192.0.2.1",p) for p in range(40000,40003)})
 
+    def test_reboot_selected_device(self):
+        device={"id":"projector","host":"192.0.2.1","port":41367}
+        target="192.0.2.1:41367"
+        with patch.object(manager.devices,"active_device",return_value=device), patch.object(manager.remote,"target",target), patch.object(manager.remote,"stop") as stop, patch.object(manager,"BULK_PLAN",{"token":"preview"}), patch.object(manager,"REMOTE_TOKEN","token"), patch.object(manager,"adb",side_effect=["device",""]) as adb:
+            result=self.client.post("/api/connection/reboot",json={"device":"projector","confirm":True})
+            self.assertEqual(result.status_code,200,result.json)
+            self.assertEqual(result.json["status"],"reboot_requested")
+            self.assertEqual(adb.call_args_list[-1].args,("-s",target,"reboot"))
+            stop.assert_called_once()
+            self.assertIsNone(manager.BULK_PLAN)
+
+    def test_reboot_requires_confirmation_and_idle(self):
+        device={"id":"projector","host":"192.0.2.1","port":41367}
+        with patch.object(manager.devices,"active_device",return_value=device), patch.object(manager,"adb") as adb:
+            self.assertEqual(self.client.post("/api/connection/reboot",json={"device":"projector"}).status_code,503)
+            with manager.ADB_LOCK:
+                self.assertEqual(self.client.post("/api/connection/reboot",json={"device":"projector","confirm":True}).status_code,409)
+            adb.assert_not_called()
+
+    def test_scan_without_import(self):
+        device={"id":"projector","host":"192.0.2.1","port":41367}
+        def run_worker(*args,**kwargs):
+            from unittest.mock import Mock
+            worker=Mock()
+            worker.start.side_effect=kwargs["target"]
+            return worker
+        with patch.object(manager.devices,"active_device",return_value=device), patch.object(manager.devices,"snapshot",return_value={"profiles":{}}), patch.object(manager.remote,"running",return_value=False), patch.object(manager,"SCAN",dict(manager.SCAN)), patch.object(manager,"adb",side_effect=["connected","device"]), patch.object(manager.scanner,"scan",return_value=sample()) as scan, patch.object(manager.devices,"store") as store, patch.object(manager.threading,"Thread",side_effect=run_worker):
+            result=self.client.post("/api/scan",json={})
+            self.assertEqual(result.status_code,202,result.json)
+            self.assertEqual(result.json["status"],"complete")
+            self.assertEqual(scan.call_args.args[1],{"profiles":{}})
+            store.assert_called_once()
+
 class ParcelTests(unittest.TestCase):
     def test_decode(self):
         obj = {"msg": {"source": {"value":5}}}

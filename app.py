@@ -492,6 +492,33 @@ def disconnect():
     finally:
         ADB_LOCK.release()
 
+@app.post("/api/connection/reboot")
+def reboot_projector():
+    global REMOTE_TOKEN, BULK_PLAN
+    if not ADB_LOCK.acquire(blocking=False):
+        return jsonify(error="ADB operation in progress; wait for completion"),409
+    try:
+        d=devices.active_device(CONFIG)
+        p=request.get_json()
+        if not d or p.get("device")!=d["id"] or p.get("confirm") is not True:
+            raise ValueError("Confirm reboot of the selected projector")
+        target=devices.address(d["host"],d["port"])
+        if adb("-s",target,"get-state").strip()!="device":
+            raise ValueError("Connect the projector first")
+        if remote.target==target:
+            remote.stop()
+            REMOTE_TOKEN=None
+        BULK_PLAN=None
+        diagnostic("ADB","Requesting projector reboot: "+target)
+        adb("-s",target,"reboot")
+        diagnostic("ADB","Reboot command accepted; rediscover wireless port after startup")
+        return jsonify(status="reboot_requested")
+    except Exception as exc:
+        diagnostic("Errors","Projector reboot: "+str(exc))
+        return jsonify(error=str(exc)+" — if the reboot command was sent, check the projector before retrying"),503
+    finally:
+        ADB_LOCK.release()
+
 BULK = {"status":"idle","done":0,"total":0,"results":[]}
 BULK_CANCEL=threading.Event()
 BULK_PLAN=None
@@ -500,7 +527,17 @@ BULK_PLAN=None
 def bulk_options():
     d=devices.active_device(CONFIG)
     if not d: return jsonify(error="Save a device first"),400
-    return jsonify(settings=bulk.inventory(devices.snapshot(CONFIG,d["id"])),device=d["id"])
+    if not ADB_LOCK.acquire(blocking=False):
+        return jsonify(error="ADB operation in progress"),409
+    try:
+        target=devices.address(d["host"],d["port"])
+        original=live_context(target)
+        snapshot=devices.snapshot(CONFIG,d["id"],original["source"])
+        return jsonify(settings=bulk.inventory(snapshot),device=d["id"],profiles=snapshot.get("profiles",{}),source=source_name(original["source"]))
+    except Exception as exc:
+        return jsonify(error=str(exc)),400
+    finally:
+        ADB_LOCK.release()
 
 @app.get("/api/bulk")
 def bulk_status():
@@ -524,6 +561,8 @@ def bulk_preview():
         target=devices.address(d["host"],d["port"])
         original=live_context(target)
         snapshot=devices.snapshot(CONFIG,d["id"],original["source"])
+        if not snapshot.get("profiles"):
+            raise ValueError("Scan the current input before Bulk Apply; no import is required")
         rows=bulk.plan(snapshot,p["key"],p["value"],p["scope"],original,p.get("selected",[]))
         diagnostic("Bulk",f"Preview: {p['key']}={p['value']}; {len(rows)} profiles")
         token=secrets.token_urlsafe(24)
@@ -600,7 +639,7 @@ def start_bulk():
                         cli.close()
                 failures=sum(x["status"]=="failed" for x in BULK["results"])
                 BULK.update(status="failed" if failures else "complete",error=f"{failures} rejected writes" if failures else None)
-                diagnostic("Bulk","Bulk operation finished")
+                diagnostic("Bulk","Bulk operation finished; reboot projector before evaluating picture changes")
             except InterruptedError as exc:
                 BULK.update(status="cancelled",error=str(exc))
                 diagnostic("Bulk",str(exc))
@@ -673,8 +712,6 @@ def start_scan():
         if not d: raise ValueError("Save a device first")
         target=devices.address(d["host"],d["port"])
         seed=devices.snapshot(CONFIG,d["id"])
-        if not seed.get("profiles"):
-            raise ValueError("Import a discovery catalog first")
         if remote.running():
             if remote.target != target:
                 raise ValueError("Mirror is connected to a different projector")

@@ -121,7 +121,7 @@ def _scan(seed, call, progress, cancelled, on_source, recover):
                 check(expected)
                 records={k:v for k,v in records.items() if k in keys and isinstance(v,dict) and "value" in v}
                 old=seed.get("profiles",{}).get(str(sid),{}).get("profiles",{}).get(str(mid),{})
-                profile={"name":old.get("name",f"Mode {mid}"),"settings":records,"indexed":{}}
+                profile={"name":old.get("name",(["Vivid","Standard","Energy Saving","Theater","Game / PC","Sports","Theater Night","Filmmaker","IMAX"][mid] if sid<=2 else f"Mode {mid}")),"settings":records,"indexed":{}}
                 saved={}
                 selectors[(sid,mid)]=saved
                 try:
