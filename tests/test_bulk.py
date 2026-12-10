@@ -67,3 +67,26 @@ class BulkTests(unittest.TestCase):
         self.assertEqual(len(plan(snap,key,5,"selected",current,["5:4"])),1)
         with self.assertRaises(ValueError):
             plan({"profiles":{"0":snap["profiles"]["0"]}},key,5,"dv_only",current,[])
+
+    def test_sdr_and_hdr_filters(self):
+        from schema import MODES
+        key="2p_wb_gain_red"
+        item={"value":0,"state":0,"range":[-25,0,25]}
+        snap={"profiles":{str(sid):{"profiles":{str(mid):{"settings":{key:item}} for mid in mids}} for sid,mids in MODES.items()}}
+        for active_signal in (0,3,5):
+            current={"source":9,"signal_dr_type":active_signal,"pic_mode":0}
+            with self.subTest(active_signal=active_signal):
+                sdr=plan(snap,key,5,"sdr_only",current,[])
+                hdr=plan(snap,key,5,"hdr_only",current,[])
+                dv=plan(snap,key,5,"dv_only",current,[])
+                self.assertEqual(len(sdr),27)
+                self.assertEqual(len(hdr),22)
+                self.assertEqual(len(dv),4)
+                self.assertEqual({(r["signal"],r["mode"]) for r in sdr},{(sid,mid) for sid in (0,1,2) for mid in MODES[sid]})
+                self.assertEqual({(r["signal"],r["mode"]) for r in hdr},{(sid,mid) for sid in (3,4,6) for mid in MODES[sid]})
+                self.assertEqual({(r["signal"],r["mode"]) for r in sdr+hdr+dv},{(sid,mid) for sid,mids in MODES.items() for mid in mids})
+                self.assertTrue(all(r["status"]=="candidate" for r in sdr+hdr+dv))
+        with self.assertRaises(ValueError):
+            plan({"profiles":{"5":snap["profiles"]["5"]}},key,5,"hdr_only",current,[])
+        with self.assertRaises(ValueError):
+            plan({"profiles":{"3":snap["profiles"]["3"]}},key,5,"sdr_only",current,[])

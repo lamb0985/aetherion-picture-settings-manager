@@ -112,6 +112,8 @@ Scan the current physical input first. Bulk Apply uses that input's stored profi
 Available scopes:
 
 - All profiles on current input (53 on a complete scan).
+- SDR only (27: SDR 2K, SDR 4K and SDR 8K).
+- HDR only (22: HDR10, HLG and HDR10+; excludes Dolby Vision).
 - Dolby Vision only (4).
 - Exclude Dolby Vision (49).
 - Current signal format.
