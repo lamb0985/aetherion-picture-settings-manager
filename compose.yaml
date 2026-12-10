@@ -8,6 +8,9 @@ services:
       PUID: "1000"
       PGID: "1000"
       TZ: America/New_York
+      REQUIRE_AUTH: "True"
+      AUTH_USER: "admin"
+      AUTH_PSWD: "admin"
     volumes:
       - /path/to/config:/config
       - /path/to/backups:/backups

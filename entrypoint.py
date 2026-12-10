@@ -4,6 +4,7 @@ import pwd
 import grp
 import sys
 import subprocess
+from auth import load_auth
 
 def parse_id(name):
     raw=os.environ.get(name,"1000")
@@ -12,6 +13,16 @@ def parse_id(name):
     return int(raw)
 
 def main():
+    try:
+        auth=load_auth()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
+    if auth.required:
+        print("APSM HTTP Basic authentication enabled",flush=True)
+        if auth.password=="admin":
+            print("WARNING: Change the default AUTH_PSWD before allowing network access.",flush=True)
+    else:
+        print("WARNING: APSM authentication disabled; restrict access to trusted clients.",flush=True)
     uid,gid=parse_id("PUID"),parse_id("PGID")
     if os.geteuid()==0:
         try:

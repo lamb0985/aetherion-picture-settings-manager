@@ -11,7 +11,8 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, send_from_directory
+from flask import Flask, jsonify, render_template, request, send_from_directory, Response
+from auth import load_auth
 from flask_sock import Sock
 from remote import remote
 import socket
@@ -26,6 +27,18 @@ import sqlite3
 import time
 
 app = Flask(__name__)
+AUTH = load_auth()
+
+@app.before_request
+def require_authentication():
+    # Flask invokes this before ordinary routes AND Flask-Sock upgrades.
+    if not AUTH.required or (request.endpoint=="health" and request.method in ("GET","HEAD")):
+        return None
+    credentials=request.authorization
+    if credentials and credentials.type.lower()=="basic" and AUTH.matches(credentials.username,credentials.password):
+        return None
+    return Response("Authentication required\n",401,{"WWW-Authenticate":'Basic realm="APSM", charset="UTF-8"',"Cache-Control":"no-store"},mimetype="text/plain")
+
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 CONFIG = Path(os.getenv("CONFIG_DIR", "/config"))
 CATALOG = CONFIG / "catalog.json"
@@ -327,7 +340,7 @@ def index():
 
 @app.get("/health")
 def health():
-    return jsonify(status="ok", catalog=CATALOG.exists(), mode="scan")
+    return jsonify(status="ok")
 
 @app.get("/api/catalog")
 def catalog():

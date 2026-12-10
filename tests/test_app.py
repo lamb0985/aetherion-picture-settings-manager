@@ -28,7 +28,11 @@ class CatalogTests(unittest.TestCase):
         self.patch.start()
         self.addCleanup(self.patch.stop)
         self.addCleanup(self.temp.cleanup)
+        auth=patch.object(manager,"AUTH",manager.load_auth({}))
+        auth.start()
+        self.addCleanup(auth.stop)
         self.client = manager.app.test_client()
+        self.client.environ_base["HTTP_AUTHORIZATION"]="Basic YWRtaW46YWRtaW4="
 
     def test_empty_catalog(self):
         response = self.client.get("/api/catalog")

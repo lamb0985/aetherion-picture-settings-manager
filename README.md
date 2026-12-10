@@ -20,6 +20,7 @@ A self-hosted WebUI for managing AWOL Aetherion projector picture settings over 
 - Bulk Apply preview, profile filters, validated writes, readback and backup journals.
 - scrcpy remote control, screenshots and view-only mirroring during calibration operations.
 - Live Log Viewer, read-only diagnostic console and integrated Help.
+- Optional HTTP Basic authentication, enabled by default, protecting the WebUI, API and remote stream.
 - Docker Hub image with runtime PUID/PGID support.
 
 ## Docker deployment
@@ -39,6 +40,9 @@ services:
       PUID: "1000"
       PGID: "1000"
       TZ: America/New_York
+      REQUIRE_AUTH: "True"
+      AUTH_USER: "admin"
+      AUTH_PSWD: "admin"
     volumes:
       - /path/to/config:/config
       - /path/to/backups:/backups
@@ -49,6 +53,9 @@ services:
 | --- | --- |
 | PUID / PGID | Runtime UID and GID; both default to 1000. No Compose user directive required. |
 | TZ | Timezone; defaults to America/New_York. |
+| REQUIRE_AUTH | True by default; set False to disable HTTP Basic authentication (case-insensitive). |
+| AUTH_USER | Login username; defaults to admin. |
+| AUTH_PSWD | Login password; defaults to admin. Change before deployment. |
 | network_mode: host | WebUI listens directly on host TCP 5055; no port mapping needed. |
 | /config | SQLite apsm.db, authorized ADB keys (.android), screenshots and optional legacy catalog. |
 | /backups | Bulk Apply JSON journals containing original values. |
@@ -57,11 +64,11 @@ services:
 
 Create the host directories before deployment and ensure they are writable by the configured UID/GID. Directory permissions such as 775 are suitable with correct ownership; protect private ADB keys separately. Startup initializes internal directories, preserves bind-mounted ownership and permissions, and refuses to start if required directories are inaccessible. Existing deployments should keep all three volumes.
 
-Deploy the Compose stack with Docker Compose or Portainer and open `http://DOCKER_HOST:5055`. Pull the updated image and recreate the container when upgrading. No .env file is required.
+Deploy the Compose stack with Docker Compose or Portainer and open `http://DOCKER_HOST:5055`. Pull the updated image and recreate the container when upgrading. No .env file is required. Existing deployments also require authentication by default after updating, even if the new variables are omitted. Change the default password in Compose before deploying. Recreate the container to apply credential changes.
 
 ## First-time setup
 
-1. On the projector, enable developer options and Wireless debugging.
+1. On the projector, enable developer options and Wireless debugging. Open APSM and enter your configured credentials in the browser authentication prompt (defaults admin/admin unless changed).
 2. In APSM, choose **New device**, enter a device name, projector IP and the debugging connection port shown on the projector (not the pairing port), then **Save & select**.
 3. If the connection port is unknown, save the device with a temporary valid port, use **Find ADB port**, then **Save & select** again.
 4. If pairing is required, open the projector's wireless pairing dialog and pair using ADB from inside the container under the configured UID/GID. For example, with UID/GID 1000:1000, use a Docker exec session with that identity and run ADB's pair operation against the displayed pairing IP/port; supply the displayed code. The container's ADB keys persist under /config/.android. Do not use root for manual pairing.
@@ -157,8 +164,10 @@ These are observed results, not guaranteed timings. Stored-value verification do
 
 ## Security
 
-Use APSM and ADB only on a trusted private network. No built-in WebUI authentication is provided. Do not expose the WebUI or ADB server directly to the internet. Use an authenticated reverse proxy if remote access is necessary. Host networking shares the host network namespace. Protect the persisted ADB private key and backups. This independent project is not an official AWOL product; proprietary firmware, APKs, calibration data and authorization keys are not distributed.
+APSM uses HTTP Basic authentication by default. All WebUI pages, assets, API endpoints, diagnostics and WebSocket upgrades require valid credentials, except GET/HEAD /health, which returns only service status. The remote stream additionally retains its existing origin and session-token checks. Invalid REQUIRE_AUTH values or empty credentials when enabled prevent startup. A startup warning is emitted for the default password. Passwords are not printed in application logs.
+
+Change AUTH_USER and AUTH_PSWD in Compose and recreate the container to update credentials. Browsers cache Basic authentication credentials; use a private browser window if needed when switching credentials. There is no separate login page or logout session. Basic authentication does not encrypt credentials; use HTTPS, preserve the Authorization header and WebSocket upgrade headers when proxying APSM. Set REQUIRE_AUTH to False only if you intentionally want unrestricted application access or have an authenticated reverse proxy protecting every route including WebSockets; prevent direct access to port 5055 in that case. Use APSM and ADB only on a trusted private network. Do not expose the WebUI or ADB server directly to the internet. Host networking shares the host network namespace. Protect the persisted ADB private key and backups. This independent project is not an official AWOL product; proprietary firmware, APKs, calibration data and authorization keys are not distributed.
 
 ## Build and tests
 
-Build the Dockerfile locally and deploy the resulting image using the provided Compose template. Install the Python requirements and run unittest discovery in tests/ for development testing. GitHub Actions runs unit tests, builds a smoke-test image, verifies startup and bind-mounted UID/GID behavior, then publishes latest and commit-specific tags and checks the Docker Hub manifest digest. Publication success does not substitute for physical projector testing.
+Build the Dockerfile locally and deploy the resulting image using the provided Compose template. Install the Python requirements and run unittest discovery in tests/ for development testing. GitHub Actions runs unit tests, builds a smoke-test image, verifies startup, authentication and bind-mounted UID/GID behavior, then publishes latest and commit-specific tags and checks the Docker Hub manifest digest. Publication success does not substitute for physical projector testing.

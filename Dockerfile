@@ -12,7 +12,7 @@ RUN printf 'deb http://deb.debian.org/debian trixie-backports main contrib\n' > 
     && chmod 775 /config /backups /logs
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py schema.py device_manager.py scanner.py cli_transport.py remote.py bulk.py ./
+COPY app.py auth.py schema.py device_manager.py scanner.py cli_transport.py remote.py bulk.py ./
 COPY entrypoint.py /app/entrypoint.py
 COPY templates/ templates/
 COPY static/ static/
