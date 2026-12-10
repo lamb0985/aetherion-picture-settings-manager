@@ -198,6 +198,54 @@ $("import").onclick=async()=>{
  }catch(e){$("message").textContent=e.message;$("message").className="error"}finally{b.disabled=false}
 };
 let connectionBusy=false;
+let pairDraft=null;
+$("pairProjector").onclick=()=>{
+ if(connectionBusy||scanBusy||bulkBusy||writing)return;
+ const name=$("deviceName").value.trim(),host=$("deviceHost").value.trim();
+ if(!name||!host){$("deviceMessage").textContent="Enter the projector name and IP address first";return}
+ pairDraft={id:editing,name,host};
+ $("pairTarget").textContent=name+" · "+host;
+ $("pairPort").value="";$("pairCode").value="";$("pairMessage").textContent="";
+ $("pairDialog").showModal();
+};
+$("pairDialog").addEventListener("close",()=>{$("pairCode").value=""});
+$("pairForm").onsubmit=async e=>{
+ e.preventDefault();
+ if(connectionBusy||scanBusy||bulkBusy||writing||!pairDraft)return;
+ const code=$("pairCode").value,port=Number($("pairPort").value);
+ if(!/^[0-9]{6}$/.test(code)||!Number.isInteger(port)||port<1||port>65535)return;
+ const draft={...pairDraft};
+ connectionBusy=true;
+ const ids=["pairProjector","discoverPort","connect","disconnect","rebootProjector","saveDevice","newDevice","device","scan","pairSubmit"];
+ for(const id of ids)$(id).disabled=true;
+ const wasLive=isLive();
+ epoch++;live=null;liveSignature="";$("liveEdit").checked=false;
+ $("pairCode").value="";
+ let connectAfter=false,paired=false;
+ try{
+  $("pairMessage").textContent="Pairing and discovering the connection port…";
+  for(let i=0;reading&&i<200;i++)await new Promise(r=>setTimeout(r,25));
+  if(reading)throw Error("Live read still busy; try again");
+  const result=await api("/api/connection/pair",{...draft,pairing_port:port,code});
+  paired=true;
+  if(result.status==="paired_saved"){
+   if(window.apsmDetachMirror)window.apsmDetachMirror();
+   clearConnection();invalidateBulk();await refreshDevices();
+   $("deviceMessage").textContent="Paired successfully · ADB port "+result.port+" via "+result.method;
+   connectAfter=true;
+   $("pairDialog").close();
+  }else{
+   $("pairMessage").textContent=result.message;
+   $("deviceMessage").textContent=result.message;
+  }
+ }catch(err){$("pairMessage").textContent=err.message;$("deviceMessage").textContent=err.message}
+ finally{
+  connectionBusy=false;
+  for(const id of ids)$(id).disabled=scanBusy||bulkBusy;
+  if(connectAfter)await $("connect").onclick();
+  else if(wasLive&&!paired)await setLive(true);
+ }
+};
 $("discoverPort").onclick=async()=>{
  if(connectionBusy||scanBusy||bulkBusy||writing)return;
  const d=registry.devices.find(d=>d.id===registry.active);
@@ -306,7 +354,7 @@ $("dbSource").onchange=()=>load().catch(e=>$("message").textContent=e.message);
 $("scan").onclick=async()=>{if(!confirm("Scan all supported profiles on the current source? Picture modes and calibration selectors will temporarily change. Do not change inputs or settings during the scan."))return;try{await api("/api/scan",{});await pollScan()}catch(e){$("scanMessage").textContent=e.message}};
 $("cancelScan").onclick=()=>api("/api/scan/cancel",{}).catch(e=>$("scanMessage").textContent=e.message);
 let lastScan="";
-async function pollScan(){try{const s=await api("/api/scan");$("scanProgress").max=s.total;$("scanProgress").value=s.done;$("scanMessage").textContent=s.status+(s.source_name?" · "+s.source_name:"")+" · "+s.done+"/"+s.total+(s.error?" · "+s.error:"");const busy=s.status==="running";if(busy!==scanBusy){scanBusy=busy;epoch++;live=null;liveSignature="";dragging=false;if(isLive())render()}for(const id of ["scan","saveDevice","newDevice","device","connect","disconnect","rebootProjector","discoverPort","import"])$(id).disabled=busy||bulkBusy||connectionBusy;$("cancelScan").disabled=!busy;$("openScan").textContent=busy?"Scan · "+s.done+"/"+s.total:"Scan";$("openScan").classList.toggle("active",busy);if(s.status==="complete"&&lastScan!=="complete")await refreshDevices();lastScan=s.status}catch(e){$("scanMessage").textContent=e.message}}
+async function pollScan(){try{const s=await api("/api/scan");$("scanProgress").max=s.total;$("scanProgress").value=s.done;$("scanMessage").textContent=s.status+(s.source_name?" · "+s.source_name:"")+" · "+s.done+"/"+s.total+(s.error?" · "+s.error:"");const busy=s.status==="running";if(busy!==scanBusy){scanBusy=busy;epoch++;live=null;liveSignature="";dragging=false;if(isLive())render()}for(const id of ["scan","saveDevice","newDevice","device","connect","disconnect","rebootProjector","discoverPort","pairProjector","import"])$(id).disabled=busy||bulkBusy||connectionBusy;$("cancelScan").disabled=!busy;$("openScan").textContent=busy?"Scan · "+s.done+"/"+s.total:"Scan";$("openScan").classList.toggle("active",busy);if(s.status==="complete"&&lastScan!=="complete")await refreshDevices();lastScan=s.status}catch(e){$("scanMessage").textContent=e.message}}
 refreshDevices().then(pollScan).then(()=>{const connect=()=>{if(registry.active&&!scanBusy)$("connect").click()};if(document.readyState==="complete")connect();else window.addEventListener("load",connect,{once:true})}).catch(e=>$("message").textContent=e.message);
 setInterval(pollScan,2000);
 

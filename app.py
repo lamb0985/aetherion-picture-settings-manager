@@ -427,6 +427,82 @@ def scan_wireless_adb_ports(host, first=32768, last=60999):
             diagnostic("ADB",f"TCP discovery: {min(start+2048,last+1)-first}/{last-first+1} ports checked")
     return matches
 
+def find_connection_port(host):
+    diagnostic("ADB","Discovering wireless debugging port for "+host)
+    ports=[]
+    method="mDNS"
+    try:
+        for attempt in range(3):
+            ports=discover_adb_ports(host)
+            if ports: break
+            if attempt<2: time.sleep(1)
+    except (ValueError,OSError,subprocess.SubprocessError) as exc:
+        diagnostic("ADB","mDNS unavailable: "+str(exc))
+    if not ports:
+        method="TCP"
+        diagnostic("ADB","No mDNS match; scanning TCP ports 32768–60999 on "+host)
+        ports=scan_wireless_adb_ports(host)
+    if not ports:
+        raise ValueError("No wireless ADB port found. Check Wireless debugging and network reachability, or enter the port manually.")
+    if len(ports)!=1:
+        raise ValueError("Multiple wireless debugging ports advertised: "+", ".join(map(str,ports))+". Verify the port on the projector.")
+    port=ports[0]
+    diagnostic("ADB",f"Discovered wireless debugging port {port} for {host} via {method}")
+    return port,method
+
+@app.post("/api/connection/pair")
+def pair_projector():
+    """Pair using a one-time code, then discover and save the connection endpoint."""
+    if not ADB_LOCK.acquire(blocking=False):
+        return jsonify(error="ADB operation in progress"),409
+    try:
+        p=request.get_json()
+        if not isinstance(p,dict):
+            return jsonify(error="Invalid pairing request"),400
+        name=p.get("name")
+        host=p.get("host")
+        port=p.get("pairing_port")
+        code=p.get("code")
+        ident=p.get("id")
+        if (not isinstance(name,str) or not name.strip() or len(name.strip())>100
+                or not isinstance(host,str) or not isinstance(code,str)
+                or not re.fullmatch(r"[0-9]{6}",code)):
+            return jsonify(error="Enter a device name, IP address and six-digit pairing code"),400
+        try:
+            host=str(ipaddress.ip_address(host))
+            target=devices.address(host,port)
+        except (ValueError,TypeError):
+            return jsonify(error="Invalid projector IP address or pairing port"),400
+        registered=devices.registry(CONFIG)
+        if ident is not None and (not isinstance(ident,str) or not any(d["id"]==ident for d in registered["devices"])):
+            return jsonify(error="Unknown device"),400
+        # Pass the code through stdin; never include it in process arguments or logs.
+        try:
+            result=subprocess.run(["adb","pair",target],input=code+"\n",text=True,
+                                  stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=30)
+        except (OSError,subprocess.SubprocessError):
+            diagnostic("Errors","ADB pairing process failed for "+target)
+            return jsonify(error="Pairing process failed or timed out. Open a fresh pairing dialog and retry."),502
+        if result.returncode!=0 or "Successfully paired to " not in result.stdout:
+            diagnostic("Errors","ADB pairing rejected for "+target)
+            return jsonify(error="Pairing failed. Check the pairing port and code, then retry with a fresh code."),400
+        diagnostic("ADB","Pairing succeeded for "+host)
+        try:
+            connection_port,method=find_connection_port(host)
+            if connection_port==port:
+                raise ValueError("Discovery returned pairing port")
+            # Preserve existing identity when the same host/connection port is already saved.
+            if ident is None:
+                ident=next((d["id"] for d in registered["devices"] if d["host"]==host and d["port"]==connection_port),None)
+            remote.stop()
+            saved=devices.save_device(CONFIG,{"id":ident,"name":name,"host":host,"port":connection_port})
+        except Exception:
+            diagnostic("ADB","Pairing succeeded; connection discovery or saving requires manual completion for "+host)
+            return jsonify(status="paired",message="Pairing succeeded. Enter the connection port from the Wireless debugging screen, Save & select, then Connect / refresh.")
+        return jsonify(status="paired_saved",device=saved["active"],port=connection_port,method=method)
+    finally:
+        ADB_LOCK.release()
+
 @app.post("/api/connection/discover")
 def discover_connection():
     if not ADB_LOCK.acquire(blocking=False):
@@ -437,26 +513,7 @@ def discover_connection():
         p=request.get_json()
         if p.get("device")!=d["id"]: raise ValueError("Selected device changed")
         host=d["host"]
-        diagnostic("ADB","Discovering wireless debugging port for "+host)
-        ports=[]
-        method="mDNS"
-        try:
-            for attempt in range(3):
-                ports=discover_adb_ports(host)
-                if ports: break
-                if attempt<2: time.sleep(1)
-        except (ValueError,OSError,subprocess.SubprocessError) as exc:
-            diagnostic("ADB","mDNS unavailable: "+str(exc))
-        if not ports:
-            method="TCP"
-            diagnostic("ADB","No mDNS match; scanning TCP ports 32768–60999 on "+host)
-            ports=scan_wireless_adb_ports(host)
-        if not ports:
-            raise ValueError("No wireless ADB port found. Check Wireless debugging and network reachability, or enter the port manually.")
-        if len(ports)!=1:
-            raise ValueError("Multiple wireless debugging ports advertised: "+", ".join(map(str,ports))+". Verify the port on the projector.")
-        port=ports[0]
-        diagnostic("ADB",f"Discovered wireless debugging port {port} for {host} via {method}")
+        port,method=find_connection_port(host)
         return jsonify(device=d["id"],host=host,port=port,method=method)
     except Exception as exc:
         diagnostic("Errors","Wireless ADB discovery: "+str(exc))

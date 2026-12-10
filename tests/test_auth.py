@@ -18,7 +18,7 @@ class AuthenticationTests(unittest.TestCase):
                     response=self.client.get(url)
                     self.assertEqual(response.status_code,401)
                     self.assertIn("Basic",response.headers["WWW-Authenticate"])
-            for url in ("/api/live/setting","/api/bulk","/api/connection/reboot","/api/remote/key","/api/diagnostics/console"):
+            for url in ("/api/live/setting","/api/bulk","/api/connection/reboot","/api/connection/pair","/api/remote/key","/api/diagnostics/console"):
                 self.assertEqual(self.client.post(url,json={}).status_code,401)
             adb.assert_not_called()
             self.assertEqual(self.client.get("/",headers=header("admin","admin")).status_code,200)

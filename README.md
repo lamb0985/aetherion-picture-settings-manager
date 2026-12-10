@@ -15,6 +15,7 @@ A self-hosted WebUI for managing AWOL Aetherion projector picture settings over 
 - Native-style Picture, Laser Luminance, Color, Clarity and Calibration menus.
 - Live synchronization and supported single-setting adjustments without a scan or imported catalog.
 - Persistent device registry, per-input SQLite snapshots, offline browsing and optional JSON import.
+- Browser-based wireless ADB pairing with a six-digit code, automatic connection-port discovery and connection.
 - Wireless debugging port discovery using mDNS with a targeted TCP fallback.
 - Cancellable 53-profile scanner with general and indexed calibration readings.
 - Bulk Apply preview, profile filters, validated writes, readback and backup journals.
@@ -69,17 +70,17 @@ Deploy the Compose stack with Docker Compose or Portainer and open `http://DOCKE
 ## First-time setup
 
 1. On the projector, enable developer options and Wireless debugging. Open APSM and enter your configured credentials in the browser authentication prompt (defaults admin/admin unless changed).
-2. In APSM, choose **New device**, enter a device name, projector IP and the debugging connection port shown on the projector (not the pairing port), then **Save & select**.
-3. If the connection port is unknown, save the device with a temporary valid port, use **Find ADB port**, then **Save & select** again.
-4. If pairing is required, open the projector's wireless pairing dialog and pair using ADB from inside the container under the configured UID/GID. For example, with UID/GID 1000:1000, use a Docker exec session with that identity and run ADB's pair operation against the displayed pairing IP/port; supply the displayed code. The container's ADB keys persist under /config/.android. Do not use root for manual pairing.
-5. Select **Connect / refresh**. Live synchronization starts automatically. Supported live adjustments are available immediately, without an initial scan.
+2. In APSM, choose **New device** and enter a device name and projector IP address.
+3. For a fresh installation, open **Wireless debugging → Pair device with pairing code** on the projector. Click **Pair Projector** in APSM and enter the displayed pairing port and six-digit code, then **Pair & connect**. APSM pairs, discovers the separate debugging connection port, saves the device and initiates connection/live synchronization. The pairing code is not stored or logged; ADB keys persist under /config/.android.
+4. If already authorized, enter the normal debugging connection port and **Save & select** instead. If automatic discovery after pairing fails, enter that port manually and save; if unknown, save a temporary valid port, use **Find ADB port**, then save again. Pairing and connection ports are different.
+5. Select **Connect / refresh** if not automatically connected. Supported live adjustments are available immediately, without an initial scan. No container terminal is required for normal pairing.
 6. For Bulk Apply or full offline profile browsing, select the desired physical input on the projector and run **Scan → Scan Current Picture Modes**. No imported catalog is required. Repeat for each input you want to manage.
 7. Open **Bulk Apply**, select a setting, target value and profile scope, then **Preview** and **Bulk Apply**. Preview uses the stored current-input snapshot; it is not a substitute for scanning.
 8. After finishing bulk adjustments, choose **Reboot Projector**, confirm, and reconnect after startup. Discover and save the new ADB port if necessary.
 
 ## Device management and ADB discovery
 
-Saved devices retain their identity, endpoint and snapshots when their connection port is edited. **Find ADB port** first queries mDNS for wireless debugging connection services, excluding pairing advertisements. If no match is found, it scans TCP ports 32768–60999 on the selected IP only and checks for the ADB wireless TLS protocol response. No additional scanner package is required. Multiple matching ports are rejected rather than guessed. Discovery does not pair, authorize, save or connect automatically.
+Saved devices retain their identity, endpoint and snapshots when their connection port is edited. **Find ADB port** first queries mDNS for wireless debugging connection services, excluding pairing advertisements. If no match is found, it scans TCP ports 32768–60999 on the selected IP only and checks for the ADB wireless TLS protocol response. No additional scanner package is required. Multiple matching ports are rejected rather than guessed. Standalone Find ADB port does not pair, authorize, save or connect automatically. Pair Projector is a separate workflow that pairs using the supplied code and attempts discovery, saving and connection automatically. If discovery fails, the authorization is retained and the normal debugging port can be entered manually.
 
 **Disconnect** stops live synchronization and the selected mirror while retaining saved records. **Reboot Projector** requires confirmation and an authorized connection, sends the ADB reboot command to the selected device, and stops its mirror/live session. It does not reboot the Docker host. Wait for the projector to finish booting before rediscovering and reconnecting. Reboot and disconnect are blocked during active scan/bulk operations.
 
@@ -157,7 +158,7 @@ These are observed results, not guaranteed timings. Stored-value verification do
 - Bulk Apply can leave picture-processing state stale despite successful persistent readback. Picture modes may look identical or adjustments may have no visible effect until reboot. HDMI black-screen behavior has also been observed and cleared after reboot. The bypass mechanism is suspected, but the root cause and a reliable no-reboot refresh are not established.
 - Cross-input All Sources propagation is not established. Scan and manage each physical input separately as needed.
 - Some signal banks may share storage; direct-write filtering cannot guarantee independent native calibration.
-- Indexed writes, automatic backup restoration, factory reset, scan resume and WebUI pairing are not implemented.
+- Indexed writes, automatic backup restoration, factory reset, scan resume are not implemented. Browser-based pairing requires physical projector verification.
 - Native state and range fields are hardware metadata, not universal permissions.
 - First-run scanning without a seed catalog and the WebUI reboot action require hardware verification.
 - Firmware and model compatibility beyond tested hardware are not established.

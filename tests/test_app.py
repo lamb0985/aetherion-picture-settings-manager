@@ -89,6 +89,43 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(result.status_code,409)
             adb.assert_not_called()
 
+    def test_pair_new_projector(self):
+        payload={"name":"New projector","host":"192.0.2.1","pairing_port":44444,"code":"012345"}
+        with patch.object(manager.subprocess,"run",return_value=manager.subprocess.CompletedProcess([],0,"Successfully paired to 192.0.2.1:44444")) as run, patch.object(manager,"find_connection_port",return_value=(41367,"mDNS")), patch.object(manager.remote,"stop"):
+            result=self.client.post("/api/connection/pair",json=payload)
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(result.json["status"],"paired_saved")
+        self.assertEqual(manager.devices.active_device(self.dir)["port"],41367)
+        self.assertEqual(run.call_args.args[0],["adb","pair","192.0.2.1:44444"])
+        self.assertEqual(run.call_args.kwargs["input"],"012345\n")
+        self.assertNotIn("012345",str(result.json))
+
+    def test_pair_failure_and_invalid_input(self):
+        payload={"name":"New projector","host":"192.0.2.1","pairing_port":44444,"code":"012345"}
+        with patch.object(manager.subprocess,"run",return_value=manager.subprocess.CompletedProcess([],1,"error: 012345")) as run:
+            result=self.client.post("/api/connection/pair",json=payload)
+            self.assertEqual(result.status_code,400)
+            self.assertNotIn("012345",str(result.json))
+            self.assertEqual(self.client.post("/api/connection/pair",json={**payload,"code":"bad"}).status_code,400)
+            self.assertEqual(self.client.post("/api/connection/pair",json={**payload,"pairing_port":0}).status_code,400)
+            self.assertEqual(run.call_count,1)
+            self.assertIsNone(manager.devices.active_device(self.dir))
+
+    def test_pair_discovery_failure_retains_authorization(self):
+        payload={"name":"New projector","host":"192.0.2.1","pairing_port":44444,"code":"012345"}
+        with patch.object(manager.subprocess,"run",return_value=manager.subprocess.CompletedProcess([],0,"Successfully paired to 192.0.2.1:44444")), patch.object(manager,"find_connection_port",side_effect=ValueError("No port")):
+            result=self.client.post("/api/connection/pair",json=payload)
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.json["status"],"paired")
+        self.assertIsNone(manager.devices.active_device(self.dir))
+
+    def test_pair_busy_and_cross_site(self):
+        with patch.object(manager.subprocess,"run") as run:
+            with manager.ADB_LOCK:
+                self.assertEqual(self.client.post("/api/connection/pair",json={}).status_code,409)
+            self.assertEqual(self.client.post("/api/connection/pair",json={},headers={"Sec-Fetch-Site":"cross-site"}).status_code,403)
+            run.assert_not_called()
+
     def test_discover_wireless_port(self):
         records="List of discovered mdns services\nprojector _adb-tls-connect._tcp. 192.0.2.1:41367\npair _adb-tls-pairing._tcp. 192.0.2.1:44444\nother _adb-tls-connect._tcp. 192.0.2.2:55555\n"
         with patch.object(manager,"adb",return_value=records) as adb:
