@@ -9,3 +9,16 @@ __pycache__/
 .venv/
 .pytest_cache/
 picture-settings-*.json
+
+# Private runtime data and credentials
+.android/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.pem
+*.key
+.env.*
+*.log
+screenshots/
+catalog.json
