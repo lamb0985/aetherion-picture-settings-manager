@@ -10,7 +10,7 @@ class LiveStateTests(unittest.TestCase):
         auth.start()
         self.addCleanup(auth.stop)
         self.client=a.app.test_client()
-        self.client.environ_base["HTTP_AUTHORIZATION"]="Basic YWRtaW46YWRtaW4="
+        self.assertEqual(self.client.post("/api/login",json={"username":"admin","password":"admin"}).status_code,200)
         folder=tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         config=patch.object(a,"CONFIG",Path(folder.name))

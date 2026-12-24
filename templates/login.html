@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Aetherion Picture Settings Manager</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='login.js') }}" defer></script>
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <img class="login-brand" src="{{ url_for('static', filename='banner.svg') }}" alt="Aetherion Picture Settings Manager">
+    <h1>Sign in</h1>
+    <form id="loginForm" action="{{ url_for('login') }}" method="post">
+      <label for="loginUser">Username<input id="loginUser" name="username" autocomplete="username" required autofocus></label>
+      <label for="loginPassword">Password<input id="loginPassword" name="password" type="password" autocomplete="current-password" required></label>
+      <p id="loginError" role="alert" hidden></p>
+      <button type="submit" id="loginSubmit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>

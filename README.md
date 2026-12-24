@@ -21,7 +21,7 @@ A self-hosted WebUI for managing AWOL Aetherion projector picture settings over 
 - Bulk Apply preview, profile filters, validated writes, readback and backup journals.
 - scrcpy remote control, screenshots and view-only mirroring during calibration operations.
 - Live Log Viewer, read-only diagnostic console and integrated Help.
-- Optional HTTP Basic authentication, enabled by default, protecting the WebUI, API and remote stream.
+- Dedicated login page, account menu with Logout, and optional session authentication (enabled by default) protecting the WebUI, API and remote stream.
 - Docker Hub image with runtime PUID/PGID support.
 
 ## Docker deployment
@@ -54,7 +54,7 @@ services:
 | --- | --- |
 | PUID / PGID | Runtime UID and GID; both default to 1000. No Compose user directive required. |
 | TZ | Timezone; defaults to America/New_York. |
-| REQUIRE_AUTH | True by default; set False to disable HTTP Basic authentication (case-insensitive). |
+| REQUIRE_AUTH | True by default; set False to disable session authentication (case-insensitive). |
 | AUTH_USER | Login username; defaults to admin. |
 | AUTH_PSWD | Login password; defaults to admin. Change before deployment. |
 | network_mode: host | WebUI listens directly on host TCP 5055; no port mapping needed. |
@@ -69,7 +69,7 @@ Deploy the Compose stack with Docker Compose or Portainer and open `http://DOCKE
 
 ## First-time setup
 
-1. On the projector, enable developer options and Wireless debugging. Open APSM and enter your configured credentials in the browser authentication prompt (defaults admin/admin unless changed).
+1. On the projector, enable developer options and Wireless debugging. Open APSM and enter your configured credentials in the dedicated login page (defaults admin/admin unless changed).
 2. In APSM, choose **New device** and enter a device name and projector IP address.
 3. For a fresh installation, open **Wireless debugging → Pair device with pairing code** on the projector. Click **Pair Projector** in APSM and enter the displayed pairing port and six-digit code, then **Pair & connect**. APSM pairs, discovers the separate debugging connection port, saves the device and initiates connection/live synchronization. The pairing code is not stored or logged; ADB keys persist under /config/.android.
 4. If already authorized, enter the normal debugging connection port and **Save & select** instead. If automatic discovery after pairing fails, enter that port manually and save; if unknown, save a temporary valid port, use **Find ADB port**, then save again. Pairing and connection ports are different.
@@ -165,9 +165,9 @@ These are observed results, not guaranteed timings. Stored-value verification do
 
 ## Security
 
-APSM uses HTTP Basic authentication by default. All WebUI pages, assets, API endpoints, diagnostics and WebSocket upgrades require valid credentials, except GET/HEAD /health, which returns only service status. The remote stream additionally retains its existing origin and session-token checks. Invalid REQUIRE_AUTH values or empty credentials when enabled prevent startup. A startup warning is emitted for the default password. Passwords are not printed in application logs.
+APSM uses session-based authentication by default. Sign in on the dedicated login page and open the user icon in the top-right corner to log out. All WebUI pages, application assets, API endpoints, diagnostics and WebSocket upgrades require a valid session, except the login page, its assets, logout endpoint and GET/HEAD /health. The remote stream additionally retains its existing origin and stream-token checks; an active mirror connection closes when its authentication session expires or is revoked. Invalid REQUIRE_AUTH values or empty credentials when enabled prevent startup. A startup warning is emitted for the default password. Passwords are not printed in application logs.
 
-Change AUTH_USER and AUTH_PSWD in Compose and recreate the container to update credentials. Browsers cache Basic authentication credentials; use a private browser window if needed when switching credentials. There is no separate login page or logout session. Basic authentication does not encrypt credentials; use HTTPS, preserve the Authorization header and WebSocket upgrade headers when proxying APSM. Set REQUIRE_AUTH to False only if you intentionally want unrestricted application access or have an authenticated reverse proxy protecting every route including WebSockets; prevent direct access to port 5055 in that case. Use APSM and ADB only on a trusted private network. Do not expose the WebUI or ADB server directly to the internet. Host networking shares the host network namespace. Protect the persisted ADB private key and backups. This independent project is not an official AWOL product; proprietary firmware, APKs, calibration data and authorization keys are not distributed.
+Existing Compose credentials are unchanged. Change AUTH_USER and AUTH_PSWD in Compose and recreate the container to update credentials. Sessions are held in server memory, expire after 12 hours, and are invalidated on logout or worker/container restart. Cookies are HttpOnly, SameSite=Strict, and Secure when APSM receives HTTPS or the reverse proxy indicates HTTPS via X-Forwarded-Proto or Cloudflare CF-Visitor. Use HTTPS and preserve the original Host and WebSocket upgrade headers when proxying APSM. HTTP Basic Authentication is no longer accepted: API clients must POST JSON containing username and password to /api/login, retain the apsm_session cookie, and send it on subsequent requests. POST an empty JSON object to /api/logout to revoke the session. Unauthenticated API calls return HTTP 401 without a Basic challenge. Set REQUIRE_AUTH to False only if you intentionally want unrestricted application access or have an authenticated reverse proxy protecting every route including WebSockets; prevent direct access to port 5055 in that case. Use APSM and ADB only on a trusted private network. Do not expose the WebUI or ADB server directly to the internet. Host networking shares the host network namespace. Protect the persisted ADB private key and backups. This independent project is not an official AWOL product; proprietary firmware, APKs, calibration data and authorization keys are not distributed.
 
 ## Build and tests
 

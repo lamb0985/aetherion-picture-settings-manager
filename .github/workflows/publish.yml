@@ -44,11 +44,21 @@ jobs:
         run: |
           set -euo pipefail
           docker run -d --name apsm-smoke -p 127.0.0.1:15055:5055 apsm-smoke:local
-          trap 'docker logs apsm-smoke; docker rm -f apsm-smoke' EXIT
+          jar="$(mktemp)"
+          trap 'rm -f "$jar"; docker logs apsm-smoke; docker rm -f apsm-smoke' EXIT
+          base=http://127.0.0.1:15055
           for attempt in {1..30}; do
-            if curl -fsS http://127.0.0.1:15055/health >/dev/null; then
-              test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15055/)" = 401
-              curl -fsS -u admin:admin http://127.0.0.1:15055/ >/dev/null
+            if curl -fsS "$base/health" >/dev/null; then
+              test "$(curl -s -o /dev/null -w '%{http_code}' "$base/")" = 303
+              curl -fsS "$base/login" | grep 'id="loginForm"' >/dev/null
+              test "$(curl -s -o /dev/null -w '%{http_code}' "$base/api/devices")" = 401
+              test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:admin "$base/api/devices")" = 401
+              test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"wrong"}' "$base/api/login")" = 401
+              curl -fsS -c "$jar" -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}' "$base/api/login" >/dev/null
+              curl -fsS -b "$jar" "$base/" | grep 'id="logout"' >/dev/null
+              curl -fsS -b "$jar" "$base/api/devices" >/dev/null
+              curl -fsS -b "$jar" -H 'Content-Type: application/json' -d '{}' "$base/api/logout" >/dev/null
+              test "$(curl -s -b "$jar" -o /dev/null -w '%{http_code}' "$base/api/devices")" = 401
               exit 0
             fi
             if [[ "$(docker inspect -f '{{.State.Running}}' apsm-smoke)" != true ]]; then
@@ -62,16 +72,20 @@ jobs:
         run: |
           set -euo pipefail
           root="$(mktemp -d)"
+          jar="$(mktemp)"
           mkdir "$root/config" "$root/backups" "$root/logs"
           sudo chown 1000:100 "$root/config" "$root/backups" "$root/logs"
           sudo chmod 775 "$root/config" "$root/backups" "$root/logs"
-          trap 'docker logs apsm-identity || true; docker rm -f apsm-identity || true; sudo rm -rf "$root"' EXIT
+          trap 'rm -f "$jar"; docker logs apsm-identity || true; docker rm -f apsm-identity || true; sudo rm -rf "$root"' EXIT
           docker run -d --name apsm-identity -p 127.0.0.1:15055:5055 \
             -e PUID=1000 -e PGID=100 -e REQUIRE_AUTH=True -e AUTH_USER=operator -e AUTH_PSWD=smoke-test-password \
             -v "$root/config:/config" -v "$root/backups:/backups" -v "$root/logs:/logs" apsm-smoke:local
           for attempt in {1..30}; do
-            if curl -fsS -u operator:smoke-test-password http://127.0.0.1:15055/api/devices >/dev/null; then
-              test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:admin http://127.0.0.1:15055/api/devices)" = 401
+            if curl -fsS http://127.0.0.1:15055/health >/dev/null; then
+              base=http://127.0.0.1:15055
+              test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}' "$base/api/login")" = 401
+              curl -fsS -c "$jar" -H 'Content-Type: application/json' -d '{"username":"operator","password":"smoke-test-password"}' "$base/api/login" >/dev/null
+              curl -fsS -b "$jar" "$base/api/devices" >/dev/null
               docker exec apsm-identity python -c 's=dict(line.split(":",1) for line in open("/proc/1/status") if ":" in line); assert s["Uid"].split()==["1000"]*4; assert s["Gid"].split()==["100"]*4'
               test "$(stat -c '%u:%g' "$root/config/apsm.db")" = "1000:100"
               test "$(stat -c '%u:%g:%a' "$root/config")" = "1000:100:775"
@@ -91,6 +105,8 @@ jobs:
           trap 'docker logs apsm-noauth; docker rm -f apsm-noauth' EXIT
           for attempt in {1..30}; do
             if curl -fsS http://127.0.0.1:15055/api/diagnostics/logs >/dev/null; then
+              test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15055/)" = 200
+              test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:15055/login)" = 303
               exit 0
             fi
             if [[ "$(docker inspect -f '{{.State.Running}}' apsm-noauth)" != true ]]; then

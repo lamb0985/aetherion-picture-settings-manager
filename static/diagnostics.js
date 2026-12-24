@@ -4,7 +4,7 @@ const el=id=>document.getElementById(id);
 const output=el("consoleOutput"), command=el("consoleCommand"), run=el("consoleRun");
 const history=[]; let historyIndex=0;
 async function request(url,options){
-  const response=await fetch(url,{cache:"no-store",...options});
+  const response=await window.apsmFetch(url,{cache:"no-store",...options});
   const data=await response.json();
   if(!response.ok) throw Error(data.error||response.statusText);
   return data;

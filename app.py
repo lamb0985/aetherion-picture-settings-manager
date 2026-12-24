@@ -11,8 +11,9 @@ import subprocess
 import tempfile
 import threading
 from pathlib import Path
-from flask import Flask, jsonify, render_template, request, send_from_directory, Response
-from auth import load_auth
+from urllib.parse import urlsplit
+from flask import Flask, jsonify, render_template, request, send_from_directory, redirect, url_for
+from auth import load_auth, SessionStore, SESSION_COOKIE, SESSION_SECONDS
 from flask_sock import Sock
 from remote import remote
 import socket
@@ -29,15 +30,75 @@ import time
 app = Flask(__name__)
 AUTH = load_auth()
 
+SESSIONS = SessionStore()
+LOGIN_ASSETS = {"style.css", "banner.svg", "login.js"}
+
+def session_valid(token):
+    return not AUTH.required or SESSIONS.valid(token, AUTH)
+
+def secure_cookie():
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+    try:
+        cf_https = json.loads(request.headers.get("CF-Visitor", "{}")).get("scheme") == "https"
+    except (ValueError, AttributeError):
+        cf_https = False
+    return request.is_secure or forwarded == "https" or cf_https
+
+def set_session_cookie(response, token="", max_age=0):
+    response.set_cookie(SESSION_COOKIE, token, max_age=max_age, path="/",
+                        httponly=True, samesite="Strict", secure=secure_cookie())
+    return response
+
 @app.before_request
 def require_authentication():
     # Flask invokes this before ordinary routes AND Flask-Sock upgrades.
-    if not AUTH.required or (request.endpoint=="health" and request.method in ("GET","HEAD")):
+    if request.endpoint in ("health", "login_page", "login", "logout"):
         return None
-    credentials=request.authorization
-    if credentials and credentials.type.lower()=="basic" and AUTH.matches(credentials.username,credentials.password):
+    if request.endpoint == "static" and request.view_args.get("filename") in LOGIN_ASSETS:
         return None
-    return Response("Authentication required\n",401,{"WWW-Authenticate":'Basic realm="APSM", charset="UTF-8"',"Cache-Control":"no-store"},mimetype="text/plain")
+    if session_valid(request.cookies.get(SESSION_COOKIE)):
+        return None
+    if request.endpoint == "index" and request.method in ("GET", "HEAD"):
+        return redirect(url_for("login_page"), code=303)
+    return jsonify(error="Sign in required"), 401
+
+@app.after_request
+def prevent_session_caching(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+@app.get("/login")
+def login_page():
+    if session_valid(request.cookies.get(SESSION_COOKIE)):
+        return redirect(url_for("index"), code=303)
+    return render_template("login.html")
+
+@app.post("/api/login")
+def login():
+    if not AUTH.required:
+        return jsonify(ok=True)
+    if request.content_length is not None and request.content_length > 16384:
+        return jsonify(error="Login request too large"), 413
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Username and password required"), 400
+    user, password = data.get("username"), data.get("password")
+    try:
+        valid = AUTH.matches(user, password)
+    except UnicodeError:
+        valid = False
+    if not valid:
+        # Delay failed attempts without holding session or projector locks.
+        time.sleep(0.5)
+        return jsonify(error="Invalid username or password"), 401
+    token = SESSIONS.create(AUTH, request.cookies.get(SESSION_COOKIE))
+    return set_session_cookie(jsonify(ok=True), token, SESSION_SECONDS)
+
+@app.post("/api/logout")
+def logout():
+    SESSIONS.revoke(request.cookies.get(SESSION_COOKIE))
+    return set_session_cookie(jsonify(ok=True))
 
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
 CONFIG = Path(os.getenv("CONFIG_DIR", "/config"))
@@ -336,7 +397,7 @@ def live_context(target):
 
 @app.get("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", auth_required=AUTH.required, auth_username=AUTH.username)
 
 @app.get("/health")
 def health():
@@ -739,8 +800,14 @@ CANCEL = threading.Event()
 
 @app.before_request
 def guard_mutations():
-    if request.method == "POST" and (request.headers.get("Sec-Fetch-Site") == "cross-site" or not request.is_json):
-        return jsonify(error="Only same-site JSON requests allowed"),403
+    if request.method == "POST":
+        origin = request.headers.get("Origin")
+        try:
+            foreign_origin = bool(origin and urlsplit(origin).netloc != request.host)
+        except ValueError:
+            foreign_origin = True
+        if request.headers.get("Sec-Fetch-Site") == "cross-site" or foreign_origin or not request.is_json:
+            return jsonify(error="Only same-origin JSON requests allowed"),403
 
 @app.get("/api/devices")
 def list_devices():
@@ -930,8 +997,8 @@ def remote_screenshot():
 @sock.route("/remote-stream")
 def remote_stream(ws):
     origin=request.headers.get("Origin","")
-    from urllib.parse import urlsplit
-    if urlsplit(origin).netloc!=request.host or not REMOTE_TOKEN or request.args.get("token")!=REMOTE_TOKEN:
+    session_token = request.cookies.get(SESSION_COOKIE)
+    if not session_valid(session_token) or urlsplit(origin).netloc!=request.host or not REMOTE_TOKEN or request.args.get("token")!=REMOTE_TOKEN:
         ws.close()
         return
     with remote.lock:
@@ -946,9 +1013,10 @@ def remote_stream(ws):
             done=threading.Event()
             def upstream():
                 try:
-                    while not done.is_set() and remote.running() and remote.target==target and REMOTE_TOKEN==token:
+                    while not done.is_set() and session_valid(session_token) and remote.running() and remote.target==target and REMOTE_TOKEN==token:
                         chunk=ws.receive(timeout=.5)
                         if chunk is None: continue
+                        if not session_valid(session_token): break
                         if isinstance(chunk,bytes): conn.sendall(chunk)
                         remote.touch()
                 except Exception: pass
@@ -956,10 +1024,10 @@ def remote_stream(ws):
             t=threading.Thread(target=upstream,daemon=True)
             t.start()
             try:
-                while not done.is_set() and remote.running() and remote.target==target and REMOTE_TOKEN==token:
+                while not done.is_set() and session_valid(session_token) and remote.running() and remote.target==target and REMOTE_TOKEN==token:
                     try: data=conn.recv(65536)
                     except socket.timeout: continue
-                    if not data: break
+                    if not data or not session_valid(session_token): break
                     ws.send(data)
                     remote.touch()
             finally:

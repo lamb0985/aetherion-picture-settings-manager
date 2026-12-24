@@ -179,7 +179,7 @@ function render(){ $("rows").replaceChildren();const p=isLive()?(liveReady()?{se
 }
 function tabs(){const items=[["picture","Picture",0],["laser","Laser Settings",0],["diagnostics","Raw Diagnostics",0]];$("tabs").replaceChildren();for(const [id,title,depth] of items){const b=document.createElement("button");b.textContent=title;b.style.paddingLeft=(10+depth*13)+"px";let root=tab;while(parentMenu[root])root=parentMenu[root];b.classList.toggle("active",root===id);b.setAttribute("aria-pressed",String(root===id));b.onclick=()=>navigate(id);$("tabs").append(b)}}
 async function load(){
- const r=await fetch("/api/catalog"+($("dbSource").value!==""?"?source="+encodeURIComponent($("dbSource").value):""));if(!r.ok)throw Error("Catalog load failed");data=await r.json();
+ const r=await window.apsmFetch("/api/catalog"+($("dbSource").value!==""?"?source="+encodeURIComponent($("dbSource").value):""));if(!r.ok)throw Error("Catalog load failed");data=await r.json();
  $("signal").replaceChildren();$("stats").replaceChildren();
  for(const [id,g] of Object.entries(data.profiles||{}))option($("signal"),id,(g.format||"Signal")+" ["+id+"]");
  metric("Snapshot source",data.summary.source_name??data.summary.source);metric("Profiles",data.summary.profiles);metric("General records",data.summary.general);metric("Indexed records",data.summary.indexed);
@@ -192,7 +192,7 @@ $("import").onclick=async()=>{
  try{
   const f=$("file").files[0];if(!f)throw Error("Choose a scanner JSON file");
   if(!confirm("Replace the local snapshot with this export?"))return;
-  const r=await fetch("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:await f.text()});
+  const r=await window.apsmFetch("/api/catalog",{method:"POST",headers:{"Content-Type":"application/json"},body:await f.text()});
   const result=await r.json();if(!r.ok)throw Error(result.error||"Import failed");
   await refreshDevices();$("message").textContent="Snapshot imported";$("message").className="ok";
  }catch(e){$("message").textContent=e.message;$("message").className="error"}finally{b.disabled=false}
@@ -272,7 +272,7 @@ $("connect").onclick=async()=>{
   epoch++;live=null;liveSignature="";$("liveEdit").checked=false;
   for(let i=0;reading&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,25));
   if(reading)throw Error("Live read still busy");
-  const r=await fetch("/api/connection",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const result=await r.json();
+  const r=await window.apsmFetch("/api/connection",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const result=await r.json();
   if(!r.ok)throw Error(result.error||"Connection failed");
   $("connection").textContent="Connected";$("connection").className="status ok";
   const c=result.context;
@@ -288,7 +288,7 @@ $("connect").onclick=async()=>{
 
 
 let registry={devices:[],active:null}, editing=null;
-async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw Error(v.error||"Request failed");return v}
+async function api(path,body){const r=await window.apsmFetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw Error(v.error||"Request failed");return v}
 $("disconnect").onclick=async()=>{
  if(connectionBusy||scanBusy||bulkBusy||writing)return;
  connectionBusy=true;

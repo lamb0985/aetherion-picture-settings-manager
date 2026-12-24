@@ -18,7 +18,7 @@ def main():
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     if auth.required:
-        print("APSM HTTP Basic authentication enabled",flush=True)
+        print("APSM session authentication enabled",flush=True)
         if auth.password=="admin":
             print("WARNING: Change the default AUTH_PSWD before allowing network access.",flush=True)
     else:

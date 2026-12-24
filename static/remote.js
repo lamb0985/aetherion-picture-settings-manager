@@ -1,7 +1,7 @@
 import RFB from "/remote-client/core/rfb.js";
 const $=id=>document.getElementById(id);
 let rfb=null,token=null;
-async function post(path,p={}){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();if(!r.ok)throw Error(j.error||"Request failed");return j}
+async function post(path,p={}){const r=await window.apsmFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();if(!r.ok)throw Error(j.error||"Request failed");return j}
 function msg(s){$("remoteMessage").textContent=s}
 function detach(){if(rfb){rfb.disconnect();rfb=null}token=null}
 async function startMirror(){const b=$("remoteStart");if(b.disabled)return;b.disabled=true;$("remotePanel").open=true;try{detach();msg("Starting scrcpy…");const s=await post("/api/remote/start",{size:Number($("remoteSize").value),bitrate:Number($("remoteRate").value),fps:Number($("remoteFps").value)});token=s.token;const u=new URL("/remote-stream",location.href);u.protocol=location.protocol==="https:"?"wss:":"ws:";u.searchParams.set("token",token);rfb=new RFB($("remoteScreen"),u.href);rfb.scaleViewport=true;rfb.addEventListener("connect",()=>msg("Mirror connected"));rfb.addEventListener("disconnect",()=>msg("Mirror disconnected"));}catch(e){msg(e.message)}finally{b.disabled=false}}
@@ -19,10 +19,10 @@ async function updateScanInput(){
   if(scanPollBusy)return;
   scanPollBusy=true;
   try{
-    const response=await fetch("/api/scan",{cache:"no-store"});
+    const response=await window.apsmFetch("/api/scan",{cache:"no-store"});
     if(!response.ok)return;
     const state=await response.json();
-    const bulkResponse=await fetch("/api/bulk",{cache:"no-store"});
+    const bulkResponse=await window.apsmFetch("/api/bulk",{cache:"no-store"});
     const bulkState=bulkResponse.ok?await bulkResponse.json():{};
     const locked=state.status==="running"||bulkState.status==="running";
     if(rfb)rfb.viewOnly=locked;

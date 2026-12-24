@@ -159,3 +159,24 @@ main:has(.unified-workspace){width:100%;max-width:none}
 .sidebar-tools{display:flex;flex-direction:column;gap:4px;min-width:0;background:#21222c;border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:8px}.sidebar-tools button{text-align:left;width:100%;border-color:transparent}.sidebar-tools button:hover,.sidebar-tools button.active{border-color:var(--accent)}.help-content{max-height:65vh;overflow:auto;padding:0 8px}.help-content h3{color:var(--accent);font-size:14px;margin:12px 0 4px}.help-content p{margin:0 0 10px;color:var(--fg)}
 
 .header-device .header-actions{height:32px;align-self:flex-end;align-items:center}.header-device .header-actions .status{line-height:32px;margin:0 2px}.settings-mirror-grid #menuColumn>.connection-inline{border:1px solid var(--line);border-radius:8px;padding:7px 10px;margin:0 0 8px;background:var(--panel);font-size:12px;min-width:0;display:block}.settings-mirror-grid #menuColumn>.connection-inline p{margin:2px 0;color:var(--muted);overflow-wrap:anywhere}
+
+/* Session login and account menu */
+.login-page{min-height:100vh;display:grid;place-items:center;padding:24px}
+.login-card{width:min(100%,420px);margin:0;padding:28px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.login-brand{display:block;width:100%;height:auto;margin-bottom:24px}
+.login-card h1{margin:0 0 20px;letter-spacing:0}
+.login-card form{display:grid;gap:16px}
+.login-card label{min-width:0}
+.login-card input{width:100%;min-width:0}
+.login-card button{background:var(--accent);color:#282a36;border-color:var(--accent);padding:10px}
+#loginError,#logoutError{color:#ff9a9a;margin:0;overflow-wrap:anywhere}
+.account-menu{position:relative;order:2;margin-left:auto;flex:none;max-width:100%}
+.account-menu summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:5px 8px;border:1px solid var(--line);border-radius:8px;color:var(--fg)}
+.account-menu summary::-webkit-details-marker{display:none}
+.account-menu summary:focus-visible{outline:2px solid var(--accent)}
+.account-avatar{display:grid;place-items:center;width:29px;height:29px;background:var(--panel);color:var(--accent);border-radius:50%}
+.account-name{max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-dropdown{position:absolute;right:0;top:calc(100% + 5px);min-width:150px;max-width:80vw;background:var(--panel);border:1px solid var(--line);padding:8px;border-radius:8px;z-index:100;box-shadow:0 8px 20px #0005}
+.account-dropdown button{width:100%;text-align:left}
+.account-dropdown #logoutError{margin-top:6px}
+@media(max-width:500px){.account-name{display:none}.login-card{padding:20px}}

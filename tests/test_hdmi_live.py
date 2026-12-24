@@ -8,7 +8,7 @@ class HdmiTests(unittest.TestCase):
         auth.start()
         self.addCleanup(auth.stop)
         self.client = a.app.test_client()
-        self.client.environ_base["HTTP_AUTHORIZATION"] = "Basic YWRtaW46YWRtaW4="
+        self.assertEqual(self.client.post("/api/login",json={"username":"admin","password":"admin"}).status_code,200)
 
     def test_switches(self):
         for port in (1,2,3):
